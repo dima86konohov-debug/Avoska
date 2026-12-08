@@ -1,0 +1,14 @@
+{
+  "name": "avoska-app",
+  "version": "1.0.0",
+  "description": "Авоська — планировщик покупок",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/core": "^8.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.0.0"
+  }
+}
