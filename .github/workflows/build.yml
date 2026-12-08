@@ -1,0 +1,199 @@
+name: Build Avoska APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Скачиваем код репозитория
+        uses: actions/checkout@v4
+
+      - name: Ставим Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Ставим Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Декодируем keystore из секретов
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is empty!"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > /tmp/release.keystore
+          ls -lh /tmp/release.keystore
+
+      - name: Конвертируем assets/icon.svg в PNG-слои для Android
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          python3 - <<'EOF'
+          import pathlib, subprocess
+
+          svg = pathlib.Path("assets/icon.svg").read_text(encoding="utf-8")
+          bg_line = '<rect width="512" height="512" fill="url(#bgGrad)"/>'
+          assert bg_line in svg, "Background rect not found in assets/icon.svg"
+
+          fg_svg = svg.replace(bg_line, "")
+          pathlib.Path("/tmp/icon-fg.svg").write_text(fg_svg, encoding="utf-8")
+
+          bg_svg = svg.split("</defs>")[0] + "</defs>\n  " + bg_line + "\n</svg>\n"
+          pathlib.Path("/tmp/icon-bg.svg").write_text(bg_svg, encoding="utf-8")
+
+          inner = svg.split('viewBox="0 0 512 512">')[1].rsplit('</svg>', 1)[0]
+          splash_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2732 2732">
+            <rect width="2732" height="2732" fill="#4F46E5"/>
+            <g transform="translate(1046, 1046) scale(1.25)">
+              {inner}
+            </g>
+          </svg>'''
+          pathlib.Path("/tmp/splash.svg").write_text(splash_svg, encoding="utf-8")
+
+          subprocess.run(["rsvg-convert", "-w", "1024", "-h", "1024", "assets/icon.svg", "-o", "assets/icon-only.png"], check=True)
+          subprocess.run(["rsvg-convert", "-w", "1024", "-h", "1024", "/tmp/icon-fg.svg", "-o", "assets/icon-foreground.png"], check=True)
+          subprocess.run(["rsvg-convert", "-w", "1024", "-h", "1024", "/tmp/icon-bg.svg", "-o", "assets/icon-background.png"], check=True)
+          subprocess.run(["rsvg-convert", "-w", "2732", "-h", "2732", "/tmp/splash.svg", "-o", "assets/splash.png"], check=True)
+          EOF
+
+      - name: Кэш Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-cap8-${{ hashFiles('package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-cap8-
+
+      - name: Установка Capacitor, генерация Android-проекта и иконок
+        run: |
+          npm install
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#4338CA' --splashBackgroundColor '#4F46E5'
+          npx cap sync android
+
+      - name: Сборка release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Выравнивание и подпись APK
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEYALIAS || secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEYALIAS_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          import glob
+          import subprocess
+          import sys
+
+          ks_path = "/tmp/release.keystore"
+          ks_pass = os.environ.get("KS_PASS", "").strip("\r\n")
+          ks_alias = os.environ.get("KS_ALIAS", "").strip()
+          key_pass = os.environ.get("KEY_PASS", "").strip("\r\n") or ks_pass
+
+          if not ks_pass:
+              sys.exit("ERROR: KS_PASS is empty!")
+
+          res = subprocess.run(
+              ["keytool", "-list", "-keystore", ks_path, "-storepass", ks_pass],
+              capture_output=True, text=True
+          )
+          if res.returncode != 0:
+              print(res.stdout)
+              print(res.stderr)
+              sys.exit("ERROR: Cannot open keystore with provided KS_PASS")
+
+          priv_aliases = []
+          for line in res.stdout.splitlines():
+              if "PrivateKeyEntry" in line:
+                  priv_aliases.append(line.split(",")[0].strip())
+
+          if not priv_aliases:
+              sys.exit("ERROR: No PrivateKeyEntry found in keystore!")
+
+          if ks_alias not in priv_aliases:
+              print("Using first PrivateKeyEntry alias from keystore.")
+              ks_alias = priv_aliases[0]
+
+          apks = sorted(glob.glob("android/app/build/outputs/apk/release/*.apk"))
+          if not apks:
+              sys.exit("ERROR: No release APK found in android/app/build/outputs/apk/release/")
+          apk_path = apks[0]
+          print("Found APK:", apk_path)
+
+          sdk_root = (
+              os.environ.get("ANDROID_HOME")
+              or os.environ.get("ANDROID_SDK_ROOT")
+              or "/usr/local/lib/android/sdk"
+          )
+          candidates = glob.glob(os.path.join(sdk_root, "build-tools", "*"))
+          valid_bt = [
+              d for d in candidates
+              if os.path.exists(os.path.join(d, "zipalign")) and os.path.exists(os.path.join(d, "apksigner"))
+          ]
+          if not valid_bt:
+              sys.exit(f"ERROR: build-tools with zipalign/apksigner not found in {candidates}")
+
+          bt_dir = sorted(
+              valid_bt,
+              key=lambda p: [int(x) if x.isdigit() else 0 for x in os.path.basename(p).split(".")]
+          )[-1]
+          print("Build tools:", bt_dir)
+
+          out_dir = "android/app/build/outputs/apk/release"
+          aligned_apk = os.path.join(out_dir, "avoska-aligned-tmp.apk")
+          signed_apk = os.path.join(out_dir, "Avoska-release-signed.apk")
+
+          subprocess.run([f"{bt_dir}/zipalign", "-f", "-p", "4", apk_path, aligned_apk], check=True)
+          try:
+              subprocess.run([
+                  f"{bt_dir}/apksigner", "sign",
+                  "--ks", ks_path,
+                  "--ks-key-alias", ks_alias,
+                  "--ks-pass", f"pass:{ks_pass}",
+                  "--key-pass", f"pass:{key_pass}",
+                  "--out", signed_apk,
+                  aligned_apk
+              ], check=True)
+          except subprocess.CalledProcessError:
+              if key_pass != ks_pass:
+                  print("Retrying apksigner with key_pass == ks_pass...")
+                  subprocess.run([
+                      f"{bt_dir}/apksigner", "sign",
+                      "--ks", ks_path,
+                      "--ks-key-alias", ks_alias,
+                      "--ks-pass", f"pass:{ks_pass}",
+                      "--key-pass", f"pass:{ks_pass}",
+                      "--out", signed_apk,
+                      aligned_apk
+                  ], check=True)
+              else:
+                  raise
+          finally:
+              if os.path.exists(aligned_apk):
+                  os.remove(aligned_apk)
+
+          subprocess.run([f"{bt_dir}/apksigner", "verify", "--verbose", signed_apk], check=True)
+          EOF
+
+      - name: Загрузка APK в артефакты
+        uses: actions/upload-artifact@v4
+        with:
+          name: Avoska-APK
+          path: android/app/build/outputs/apk/release/Avoska-release-signed.apk
