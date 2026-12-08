@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#4F46E5" id="metaThemeColor">
+  <title>Авоська</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1 class="app-title">🛒 Авоська</h1>
+        <div class="today-subtitle" id="todaySubtitle"></div>
+      </div>
+      <button class="icon-btn theme-btn" id="themeToggle" title="Сменить тему" aria-label="Сменить тему">
+        🌙
+      </button>
+    </header>
+
+    <section class="planner-card">
+      <div class="planner-top">
+        <div class="segmented">
+          <button class="seg-btn active" data-mode="week" id="btnWeek">Неделя</button>
+          <button class="seg-btn" data-mode="month" id="btnMonth">Месяц</button>
+        </div>
+        <button class="today-pill" id="btnToday">Сегодня</button>
+      </div>
+
+      <div class="nav-row">
+        <button class="nav-arrow" id="btnPrev" aria-label="Назад">‹</button>
+        <div class="period-label" id="periodLabel"></div>
+        <button class="nav-arrow" id="btnNext" aria-label="Вперёд">›</button>
+      </div>
+
+      <div class="week-strip" id="weekStrip"></div>
+
+      <div class="month-grid-wrap hidden" id="monthWrap">
+        <div class="weekdays-header">
+          <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+        </div>
+        <div class="month-grid" id="monthGrid"></div>
+      </div>
+    </section>
+
+    <section class="add-section">
+      <div class="input-row">
+        <input
+          type="text"
+          id="productInput"
+          class="input-name"
+          placeholder="Что купить? (напр. мо...)"
+          autocomplete="off"
+        >
+        <input
+          type="text"
+          id="qtyInput"
+          class="input-qty"
+          placeholder="1 шт"
+          autocomplete="off"
+        >
+        <button class="add-btn" id="btnQuickAdd" title="Добавить">+</button>
+      </div>
+
+      <div class="quick-qty-bar hidden" id="quickQtyBar"></div>
+      <div class="suggestions-box hidden" id="suggestionsBox"></div>
+    </section>
+
+    <div class="list-header">
+      <div>
+        <div class="selected-day-title" id="selectedDayTitle"></div>
+        <div class="list-stats" id="listStats"></div>
+      </div>
+      <div class="list-actions" id="listActions"></div>
+    </div>
+
+    <main class="shopping-list" id="shoppingList"></main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="categoryModal">
+    <div class="modal-card">
+      <div class="modal-title">Категория для «<span id="modalProductName"></span>»</div>
+      <div class="category-chips" id="modalCategories"></div>
+      <button class="modal-cancel" id="modalCancel">Отмена</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="editQtyModal">
+    <div class="modal-card">
+      <div class="modal-title" id="editQtyTitle">Изменить количество</div>
+      <div class="qty-editor-row">
+        <button class="qty-step-btn" id="qtyMinus">−</button>
+        <input type="text" id="editQtyInput" class="edit-qty-input" autocomplete="off">
+        <button class="qty-step-btn" id="qtyPlus">+</button>
+      </div>
+      <div class="modal-btn-row">
+        <button class="modal-cancel" id="editQtyCancel">Отмена</button>
+        <button class="modal-save" id="editQtySave">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="products.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
